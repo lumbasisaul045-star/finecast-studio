@@ -1,0 +1,125 @@
+
+name: Build FineCast Studio APK and Windows EXE
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "FineCast Studio HTTPS website URL"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows EXE
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build application
+        run: npm run build
+
+      - name: Configure FineCast URL
+        shell: pwsh
+        env:
+          APP_URL: ${{ inputs.app_url }}
+        run: |
+          if (-not $env:APP_URL.StartsWith("https://")) {
+            throw "Please provide a valid HTTPS URL"
+          }
+          $config = @{ url = $env:APP_URL.TrimEnd('/') } | ConvertTo-Json
+          Set-Content electron/app-config.json $config
+
+      - name: Build Windows installer
+        run: npm run build:desktop
+
+      - name: Upload Windows EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: FineCast-Studio-Windows-EXE
+          path: release-installers/windows/*.exe
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install application dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build web application
+        run: npm run build
+
+      - name: Install Capacitor
+        run: npm --prefix packaging install --no-audit --no-fund
+
+      - name: Configure Android project
+        env:
+          APP_URL: ${{ inputs.app_url }}
+        run: |
+          if [[ "$APP_URL" != https://* ]]; then
+            echo "A valid HTTPS URL is required"
+            exit 1
+          fi
+
+          if [ ! -d android ]; then
+            ./packaging/node_modules/.bin/cap add android
+          fi
+
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          p = Path("capacitor.config.json")
+          cfg = json.loads(p.read_text())
+          cfg["appId"] = "com.finecast.studio"
+          cfg["appName"] = "FineCast Studio"
+          cfg["webDir"] = "dist"
+          cfg["server"] = {
+              "url": os.environ["APP_URL"].rstrip("/") + "/?mode=app",
+              "cleartext": False
+          }
+          p.write_text(json.dumps(cfg, indent=2))
+          PY
+
+      - name: Sync Android
+        run: ./packaging/node_modules/.bin/cap sync android
+
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FineCast-Studio-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
