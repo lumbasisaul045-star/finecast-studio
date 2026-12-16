@@ -1,0 +1,107 @@
+name: Build FineCast Studios Installers (Android APK & Windows EXE)
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: 'Live HTTPS production URL for FineCast Studios (e.g. https://finecaststudios.com)'
+        required: true
+        type: string
+
+jobs:
+  build-android-apk:
+    name: Build Android APK (~20 MB)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Build web assets
+        run: |
+          npm ci
+          npm run build
+
+      - name: Initialize Capacitor Android & Permissions
+        env:
+          FINECAST_APP_URL: ${{ inputs.app_url }}
+        run: |
+          npm --prefix packaging install
+          ./packaging/node_modules/.bin/cap init "FineCast Studios" "com.finecaststudios.app" --web-dir dist || true
+          ./packaging/node_modules/.bin/cap add android
+          mkdir -p assets
+          cp public/pwa-512x512.png assets/icon.png
+          ./packaging/node_modules/.bin/capacitor-assets generate --android || true
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          app_url = os.environ.get("FINECAST_APP_URL", "").strip().rstrip("/")
+          cfg_path = Path("capacitor.config.json")
+          cfg = json.loads(cfg_path.read_text())
+          if app_url:
+              cfg["server"] = {"url": f"{app_url}/?mode=app", "cleartext": False}
+              cfg_path.write_text(json.dumps(cfg, indent=2) + "\n")
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          txt = manifest.read_text()
+          perms = '''
+          <uses-permission android:name="android.permission.CAMERA" />
+          <uses-permission android:name="android.permission.RECORD_AUDIO" />
+          <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+          <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+          <uses-permission android:name="android.permission.WAKE_LOCK" />
+          '''
+          if "android.permission.CAMERA" not in txt:
+              txt = txt.replace("<application", perms + "\n    <application", 1)
+          manifest.write_text(txt)
+          PY
+          ./packaging/node_modules/.bin/cap sync android
+
+      - name: Build installable Android test APK
+        run: |
+          cd android
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk FineCast-Studios-Android-TEST.apk
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FineCast-Studios-Android-TEST-APK
+          path: android/FineCast-Studios-Android-TEST.apk
+
+  build-windows-exe:
+    name: Build Windows NSIS Setup (.EXE ~60 MB)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build web bundle
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build Windows Electron Setup (.EXE)
+        env:
+          FINECAST_APP_URL: ${{ inputs.app_url }}
+        run: |
+          npm --prefix packaging install
+          node -e "require('fs').writeFileSync('electron/app-config.json', JSON.stringify({url: process.env.FINECAST_APP_URL || ''}, null, 2))"
+          ./packaging/node_modules/.bin/electron-builder --config electron-builder.json --projectDir . --win nsis
+
+      - name: Upload Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FineCast-Studios-Windows-Setup-EXE
+          path: release-installers/windows/*.exe

@@ -1,0 +1,12 @@
+{
+  "appId": "com.finecaststudios.app",
+  "appName": "FineCast Studios",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "backgroundColor": "#FFFFFF",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "finecast-studios-packaging",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Native Android (Capacitor APK) and Windows (Electron NSIS EXE) build toolchain for FineCast Studios",
+  "scripts": {
+    "android:sync": "npx cap sync android",
+    "windows:build": "npx electron-builder --config ../electron-builder.json --win nsis"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/core": "^6.1.2",
+    "electron": "^32.2.5",
+    "electron-builder": "^25.1.8"
+  }
+}

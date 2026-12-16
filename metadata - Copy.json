@@ -1,0 +1,6 @@
+{
+  "name": "FINECAST MEDIA",
+  "description": "Professional multi-camera live broadcasting and video production studio powered by smartphones.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
